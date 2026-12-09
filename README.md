@@ -292,7 +292,7 @@ Shared workflows use `workflow_call`. Infra's `release-package.yml` calls `npm-p
 
 | Workflow | Target | PR Previews | Cleanup |
 |---|---|---|---|
-| [`cloudflare-deploy`](.github/workflows/cloudflare-deploy.yml) | Cloudflare Workers | Version preview with alias URL | Auto-expires |
+| [`cloudflare-deploy`](.github/workflows/cloudflare-deploy.yml) | Cloudflare Workers | Version preview with alias URL | Cloudflare version retention |
 | [`cloudflare-pages-deploy`](.github/workflows/cloudflare-pages-deploy.yml) | Cloudflare Pages | Branch deploy with preview URL | Manual via cleanup workflow |
 | [`supabase-deploy`](.github/workflows/supabase-deploy.yml) | Supabase (migrations + optional seeds + edge functions) | -- | -- |
 
@@ -353,7 +353,7 @@ into this input.
 | Workflow | What it does |
 |---|---|
 | [`cloudflare-pages-cleanup`](.github/workflows/cloudflare-pages-cleanup.yml) | Deletes Cloudflare Pages preview deployments when PR closes |
-| [`cloudflare-workers-cleanup`](.github/workflows/cloudflare-workers-cleanup.yml) | Updates PR comment when Workers preview expires |
+| [`cloudflare-workers-cleanup`](.github/workflows/cloudflare-workers-cleanup.yml) | Updates PR comment on close; Cloudflare handles Worker version retention |
 
 ### CI / Release
 
@@ -367,6 +367,18 @@ into this input.
 ## Calling a Workflow
 
 ### Cloudflare Workers
+
+The shared workflow uses the Cloudflare CLI when `working_directory` contains `cloudflare.config.ts`.
+Install `cf` in the project (or workspace root) and commit the migrated config. Existing Wrangler callers
+continue to use their current config. The `environment` input becomes the cf mode. A named pull request
+build uses `development` and uploads a Worker version with the existing `pr-<number>` alias.
+
+The cf path builds once and uploads that output. It always bundles the Worker, including when a legacy
+caller sets `skip_build: true` to skip its separate `package.json` build. Put any additional build steps
+in `pre_deploy_commands`. Define Worker runtime vars as `bindings.text()` or `bindings.json()` in the
+config. Declare runtime secrets with `bindings.secret()` so the workflow can attach their values from
+the resolved environment to the version without creating a separate secret-only version. `skip_sync_env`
+skips sending secret values with the version. A version preview requires an existing Worker.
 
 ```yaml
 name: Deploy

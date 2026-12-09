@@ -4,12 +4,12 @@ on:
   workflow_call:
     inputs:
       environment:
-        description: "Wrangler environment (omit for single-env projects)"
+        description: "Cloudflare CLI mode or Wrangler environment (omit for single-env projects)"
         required: false
         type: string
         default: ""
       working_directory:
-        description: "Working directory for wrangler deploy"
+        description: "Directory containing the Worker configuration"
         required: false
         type: string
         default: "."
@@ -33,7 +33,7 @@ on:
         type: string
         default: ""
       skip_build:
-        description: "Skip build step"
+        description: "Skip the package build script (Cloudflare CLI builds the Worker directly)"
         required: false
         type: boolean
         default: false
