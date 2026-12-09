@@ -3,11 +3,11 @@ description: Checkout, materialize env files, sync secrets, and deploy a Cloudfl
 
 inputs:
   environment:
-    description: Wrangler environment (omit for single-env projects)
+    description: Cloudflare CLI mode or Wrangler environment (omit for single-env projects)
     required: false
     default: ""
   working_directory:
-    description: Working directory for wrangler deploy
+    description: Directory containing the Worker configuration
     required: false
     default: "."
   install_directory:
@@ -23,7 +23,7 @@ inputs:
     required: false
     default: ""
   skip_build:
-    description: Skip build step
+    description: Skip the separate package build on the Wrangler path
     required: false
     default: "false"
   skip_sync_env:
@@ -53,6 +53,21 @@ runs:
       uses: actions/checkout@v7
       with:
         ref: ${{ github.event.pull_request.head.sha || '' }}
+
+    - name: Detect Cloudflare CLI configuration
+      id: cloudflare-cli
+      working-directory: ${{ inputs.working_directory }}
+      shell: bash
+      env:
+        DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      run: |
+        if [ -f cloudflare.config.ts ]; then
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          if [ "$IS_PREVIEW" = "true" ] && [ -n "$DEPLOY_ENVIRONMENT" ]; then
+            DEPLOY_ENVIRONMENT=development
+          fi
+        fi
+        echo "environment=$DEPLOY_ENVIRONMENT" >> "$GITHUB_OUTPUT"
 
     - name: Setup Node.js
       uses: actions/setup-node@v6
@@ -117,7 +132,7 @@ runs:
       uses: Utilities-Studio/infra/.github/actions/ensure-env-files@main
       with:
         working_directory: ${{ env.INSTALL_DIR }}
-        environment: ${{ inputs.environment }}
+        environment: ${{ steps.cloudflare-cli.outputs.environment }}
 
     - name: Detect env tier
       id: env-tier
@@ -141,7 +156,7 @@ runs:
         if [ "${{ steps.env-tier.outputs.tier }}" = "single" ]; then
           FILE=".env"
         else
-          ENVIRONMENT="${{ inputs.environment }}"
+          ENVIRONMENT="${{ steps.cloudflare-cli.outputs.environment }}"
           if [ -z "$ENVIRONMENT" ]; then
             if [ "${{ env.IS_PREVIEW }}" = "true" ]; then
               ENVIRONMENT="development"
@@ -171,7 +186,7 @@ runs:
         fi
 
     - name: Ensure Cloudflare Worker exists
-      if: ${{ inputs.skip_sync_env != 'true' && steps.env-tier.outputs.tier != 'none' }}
+      if: ${{ steps.cloudflare-cli.outputs.enabled != 'true' && inputs.skip_sync_env != 'true' && steps.env-tier.outputs.tier != 'none' }}
       uses: Utilities-Studio/infra/.github/actions/ensure-cloudflare-worker@main
       with:
         api_token: ${{ env.CLOUDFLARE_API_TOKEN }}
@@ -179,7 +194,7 @@ runs:
         working_directory: ${{ inputs.working_directory }}
 
     - name: Push secrets to Cloudflare
-      if: ${{ inputs.skip_sync_env != 'true' && steps.env-tier.outputs.tier != 'none' }}
+      if: ${{ steps.cloudflare-cli.outputs.enabled != 'true' && inputs.skip_sync_env != 'true' && steps.env-tier.outputs.tier != 'none' }}
       working-directory: ${{ inputs.working_directory }}
       shell: bash
       run: |
@@ -195,16 +210,29 @@ runs:
       shell: bash
       run: ${{ inputs.pre_deploy_commands }}
 
-    - name: Build
-      if: ${{ inputs.skip_build != 'true' }}
+    - name: Build for Wrangler
+      if: ${{ steps.cloudflare-cli.outputs.enabled != 'true' && inputs.skip_build != 'true' }}
       working-directory: ${{ inputs.working_directory }}
       shell: bash
       env:
         CLOUDFLARE_ENV: ${{ inputs.environment }}
       run: bun run build ${{ inputs.environment != '' && format('-- --mode {0}', inputs.environment) || '' }}
 
-    - name: Deploy
-      if: env.IS_PREVIEW != 'true'
+    - name: Build and upload with Cloudflare CLI
+      if: steps.cloudflare-cli.outputs.enabled == 'true'
+      id: cf-upload
+      working-directory: ${{ inputs.working_directory }}
+      shell: bash
+      env:
+        DEPLOY_MODE: ${{ steps.cloudflare-cli.outputs.environment }}
+        CLOUDFLARE_ENV: ${{ steps.cloudflare-cli.outputs.environment }}
+        PREVIEW_NUMBER: ${{ github.event.pull_request.number }}
+        SYNC_SECRETS: ${{ inputs.skip_sync_env != 'true' && steps.env-tier.outputs.tier != 'none' }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: bash "$ACTION_DIR/deploy-cf.sh"
+
+    - name: Deploy with Wrangler
+      if: env.IS_PREVIEW != 'true' && steps.cloudflare-cli.outputs.enabled != 'true'
       uses: cloudflare/wrangler-action@v4
       with:
         apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
@@ -212,8 +240,8 @@ runs:
         workingDirectory: ${{ inputs.working_directory }}
         packageManager: bun
 
-    - name: Upload preview version
-      if: env.IS_PREVIEW == 'true'
+    - name: Upload preview version with Wrangler
+      if: env.IS_PREVIEW == 'true' && steps.cloudflare-cli.outputs.enabled != 'true'
       id: preview
       uses: cloudflare/wrangler-action@v4
       with:
@@ -228,8 +256,8 @@ runs:
       shell: bash
       run: ${{ inputs.post_deploy_commands }}
 
-    - name: Extract preview URL
-      if: env.IS_PREVIEW == 'true' && success()
+    - name: Extract Wrangler preview URL
+      if: env.IS_PREVIEW == 'true' && steps.cloudflare-cli.outputs.enabled != 'true' && success()
       id: preview-url
       shell: bash
       run: |
@@ -242,7 +270,7 @@ runs:
       if: env.IS_PREVIEW == 'true' && success()
       uses: actions/github-script@v9
       env:
-        PREVIEW_URL: ${{ steps.preview-url.outputs.url }}
+        PREVIEW_URL: ${{ steps.cf-upload.outputs.url || steps.preview-url.outputs.url }}
       with:
         script: |
           const marker = `<!-- cf-workers-preview-${{ inputs.working_directory }} -->`;
