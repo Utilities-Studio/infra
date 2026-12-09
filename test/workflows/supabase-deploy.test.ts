@@ -39,7 +39,13 @@ describe("supabase-deploy workflow inputs", () => {
     expect(workflow).not.toMatch(/supabase db push (?!--remote)/);
   });
 
-  test("links the project by positional ref, since setup-cli installs the latest CLI", async () => {
+  test("installs Supabase CLI 3.5.0 for deployment", async () => {
+    const workflow = await readWorkflow();
+
+    expect(workflow).toContain('uses: supabase/setup-cli@v3\n        with:\n          version: "3.5.0"');
+  });
+
+  test("links the project by positional ref", async () => {
     const workflow = await readWorkflow();
 
     expect(workflow).toContain("run: supabase link ${{ env.SUPABASE_PROJECT_ID }}");
