@@ -10,7 +10,12 @@ if [[ -n "$DEPLOY_MODE" ]]; then
   mode=(--mode "$DEPLOY_MODE")
 fi
 
-"${cf[@]}" build "${mode[@]}"
+if [[ "$SKIP_BUILD" == true ]]; then
+  "${cf[@]}" build "${mode[@]}"
+else
+  # Let the caller's build script pass the mode directly to its build tool.
+  bun run build "${mode[@]}"
+fi
 
 upload_flags=(--prebuilt "${mode[@]}")
 scratch=$(mktemp -d "${RUNNER_TEMP:-/tmp}/cf-upload.XXXXXXXX")

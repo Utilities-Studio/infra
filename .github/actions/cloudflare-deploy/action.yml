@@ -23,7 +23,7 @@ inputs:
     required: false
     default: ""
   skip_build:
-    description: Skip the separate package build on the Wrangler path
+    description: Skip the package build script (Cloudflare CLI builds the Worker directly)
     required: false
     default: "false"
   skip_sync_env:
@@ -227,6 +227,7 @@ runs:
         DEPLOY_MODE: ${{ steps.cloudflare-cli.outputs.environment }}
         CLOUDFLARE_ENV: ${{ steps.cloudflare-cli.outputs.environment }}
         PREVIEW_NUMBER: ${{ github.event.pull_request.number }}
+        SKIP_BUILD: ${{ inputs.skip_build }}
         SYNC_SECRETS: ${{ inputs.skip_sync_env != 'true' && steps.env-tier.outputs.tier != 'none' }}
         ACTION_DIR: ${{ github.action_path }}
       run: bash "$ACTION_DIR/deploy-cf.sh"
