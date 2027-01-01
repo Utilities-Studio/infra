@@ -48,7 +48,7 @@ jobs:
                 '',
                 `| | |`,
                 `|---|---|`,
-                `| **Status** | ${merged ? '🟣 Merged' : '⚫ Closed'} · preview expired |`,
+                `| **Status** | ${merged ? '🟣 Merged' : '⚫ Closed'} · preview version will expire |`,
               ].join('\n');
 
               await github.rest.issues.updateComment({
